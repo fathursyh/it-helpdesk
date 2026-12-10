@@ -31,6 +31,8 @@
 
         <flux:spacer />
 
+        <livewire:notification-bell />
+
         <x-desktop-user-menu />
     </flux:header>
 
@@ -76,6 +78,7 @@
     @endpersist
 
     @fluxScripts
+    <x-toast-notifications />
 </body>
 
 </html>

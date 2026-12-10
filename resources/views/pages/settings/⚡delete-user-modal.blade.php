@@ -1,8 +1,12 @@
 <?php
 
 use App\Concerns\PasswordValidationRules;
+use App\Enums\UserRole;
 use App\Livewire\Actions\Logout;
+use App\Models\User;
+use Flux\Flux;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 
 new class extends Component {
@@ -19,7 +23,26 @@ new class extends Component {
             'password' => $this->currentPasswordRules(),
         ]);
 
-        tap(Auth::user(), $logout(...))->delete();
+        /** @var User $user */
+        $user = Auth::user();
+
+        $blockedByLastItSafeguard = DB::transaction(function () use ($user): bool {
+            if ($user->isIT() && User::where('role', UserRole::ITStaff)->lockForUpdate()->count() <= 1) {
+                return true;
+            }
+
+            return false;
+        });
+
+        if ($blockedByLastItSafeguard) {
+            $message = __('Cannot delete the last remaining IT staff account.');
+            $this->addError('password', $message);
+            Flux::toast(variant: 'danger', text: $message);
+
+            return;
+        }
+
+        tap($user, $logout(...))->delete();
 
         $this->redirect('/', navigate: true);
     }

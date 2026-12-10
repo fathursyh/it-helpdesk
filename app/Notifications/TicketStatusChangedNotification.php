@@ -4,11 +4,13 @@ namespace App\Notifications;
 
 use App\Enums\TicketStatus;
 use App\Models\Ticket;
+use App\Models\User;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
-class TicketStatusChangedNotification extends Notification
+class TicketStatusChangedNotification extends Notification implements ShouldQueue
 {
     use Queueable;
 
@@ -33,9 +35,11 @@ class TicketStatusChangedNotification extends Notification
      */
     public function toMail(object $notifiable): MailMessage
     {
+        $recipientName = $notifiable instanceof User ? $notifiable->name : __('there');
+
         return (new MailMessage)
             ->subject("[IT Helpdesk] Ticket #{$this->ticket->ticket_number} Status Updated to {$this->newStatus->label()}")
-            ->greeting("Hello {$notifiable->name},")
+            ->greeting("Hello {$recipientName},")
             ->line("The status of your ticket **{$this->ticket->ticket_number} - {$this->ticket->title}** has changed:")
             ->line("**Previous Status:** {$this->oldStatus->label()}")
             ->line("**New Status:** {$this->newStatus->label()}")

@@ -4,12 +4,14 @@ namespace App\Notifications;
 
 use App\Models\Ticket;
 use App\Models\TicketMessage;
+use App\Models\User;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Str;
 
-class TicketMessageNotification extends Notification
+class TicketMessageNotification extends Notification implements ShouldQueue
 {
     use Queueable;
 
@@ -33,12 +35,13 @@ class TicketMessageNotification extends Notification
      */
     public function toMail(object $notifiable): MailMessage
     {
+        $recipientName = $notifiable instanceof User ? $notifiable->name : __('there');
         $senderName = $this->ticketMessage->user->name;
         $excerpt = Str::limit($this->ticketMessage->content, 200);
 
         return (new MailMessage)
             ->subject("[IT Helpdesk] New Update on Ticket #{$this->ticket->ticket_number}")
-            ->greeting("Hello {$notifiable->name},")
+            ->greeting("Hello {$recipientName},")
             ->line("{$senderName} added a new update to ticket **{$this->ticket->ticket_number} - {$this->ticket->title}**:")
             ->line("\"{$excerpt}\"")
             ->action('View Ticket Discussion', route('tickets.show', $this->ticket));

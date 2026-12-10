@@ -1,8 +1,6 @@
 <?php
 
 use App\Enums\Division;
-use App\Enums\TicketCategory;
-use App\Enums\TicketPriority;
 use App\Enums\TicketStatus;
 use App\Models\Ticket;
 use App\Models\User;
@@ -187,4 +185,23 @@ test('analytics counts tickets assigned to each it member accurately', function 
 
     $unassigned = $component->instance()->unassignedStats;
     expect($unassigned['month_unassigned'])->toBe(1);
+});
+
+test('it staff can export monthly analytics report as csv', function () {
+    $itStaff = User::factory()->itStaff()->create();
+    $employee = User::factory()->employee(Division::Operations)->create(['name' => 'Operations Reporter']);
+
+    $ticket = Ticket::factory()->create([
+        'user_id' => $employee->id,
+        'assigned_to_id' => $itStaff->id,
+        'title' => 'Printer offline in Operations',
+        'created_at' => Carbon::parse('2026-10-12 09:00:00'),
+    ]);
+
+    Livewire::actingAs($itStaff)
+        ->test('pages::analytics.index', ['month' => '2026-10'])
+        ->call('exportCsv')
+        ->assertFileDownloaded('it-helpdesk-report-2026-10.csv');
+
+    expect($ticket->ticket_number)->not->toBeEmpty();
 });

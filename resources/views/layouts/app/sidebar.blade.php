@@ -7,7 +7,12 @@
         <flux:sidebar sticky collapsible="mobile" class="border-e border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900">
             <flux:sidebar.header>
                 <x-app-logo :sidebar="true" href="{{ route('tickets.index') }}" wire:navigate />
-                <flux:sidebar.collapse class="lg:hidden" />
+                <div class="flex items-center gap-1">
+                    <div class="hidden lg:block">
+                        <livewire:notification-bell />
+                    </div>
+                    <flux:sidebar.collapse class="lg:hidden" />
+                </div>
             </flux:sidebar.header>
 
             <flux:sidebar.nav>
@@ -44,6 +49,8 @@
             <flux:sidebar.toggle class="lg:hidden" icon="bars-2" inset="left" />
 
             <flux:spacer />
+
+            <livewire:notification-bell />
 
             <flux:dropdown position="top" align="end">
                 <flux:profile
@@ -118,5 +125,6 @@
         @endpersist
 
         @fluxScripts
+        <x-toast-notifications />
     </body>
 </html>

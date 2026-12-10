@@ -14,6 +14,8 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -72,8 +74,17 @@ new #[Title('Ticket Details')] class extends Component {
     {
         $this->authorize('updatePriority', $this->ticket);
 
+        $oldPriority = $this->ticket->priority;
         $priority = TicketPriority::from($priorityValue);
-        $this->ticket->update(['priority' => $priority]);
+
+        if ($oldPriority !== $priority) {
+            $this->ticket->update(['priority' => $priority]);
+
+            $this->recordSystemEvent(__('Changed priority from :from to :to.', [
+                'from' => $oldPriority->label(),
+                'to' => $priority->label(),
+            ]));
+        }
 
         Flux::toast(variant: 'success', text: __('Priority updated to :priority', ['priority' => $priority->label()]));
     }
@@ -86,10 +97,25 @@ new #[Title('Ticket Details')] class extends Component {
         $this->authorize('assign', $this->ticket);
 
         $assignedId = (! empty($userId) && $userId !== 'none') ? (int) $userId : null;
+
+        if ($assignedId !== null) {
+            Validator::make(
+                ['assigned_to_id' => $assignedId],
+                ['assigned_to_id' => ['required', 'integer', Rule::exists('users', 'id')->where('role', UserRole::ITStaff->value)]],
+            )->validate();
+        }
+
+        $previousAssigneeId = $this->ticket->assigned_to_id;
         $this->ticket->update(['assigned_to_id' => $assignedId]);
 
         $this->ticket->load('assignedTo');
         $assigneeName = $this->ticket->assignedTo?->name ?? 'Unassigned';
+
+        if ($previousAssigneeId !== $assignedId) {
+            $this->recordSystemEvent($assignedId === null
+                ? __('Unassigned the ticket.')
+                : __('Assigned ticket to :name.', ['name' => $assigneeName]));
+        }
 
         Flux::toast(variant: 'success', text: __('Assigned to :name', ['name' => $assigneeName]));
     }
@@ -120,12 +146,48 @@ new #[Title('Ticket Details')] class extends Component {
 
         $this->ticket->update($updates);
 
+        if ($oldStatus !== $newStatus) {
+            $this->recordSystemEvent(__('Changed status from :from to :to.', [
+                'from' => $oldStatus->label(),
+                'to' => $newStatus->label(),
+            ]));
+        }
+
         // Notify submitter if changed by someone else
         if ($this->ticket->user_id !== Auth::id()) {
             $this->ticket->user->notify(new TicketStatusChangedNotification($this->ticket, $oldStatus, $newStatus));
         }
 
         Flux::toast(variant: 'success', text: __('Ticket status changed to :status', ['status' => $newStatus->label()]));
+    }
+
+    /**
+     * Apply a canned response template to the reply box (IT staff only).
+     */
+    public function applyCannedResponse(int $index): void
+    {
+        abort_unless(Auth::user()?->isIT(), 403);
+
+        /** @var array<int, array{label: string, content: string}> $responses */
+        $responses = config('helpdesk.canned_responses', []);
+
+        if (isset($responses[$index]['content'])) {
+            $this->replyContent = $responses[$index]['content'];
+        }
+    }
+
+    /**
+     * Record a system audit event in the ticket timeline.
+     */
+    protected function recordSystemEvent(string $content): void
+    {
+        TicketMessage::create([
+            'ticket_id' => $this->ticket->id,
+            'user_id' => Auth::id(),
+            'content' => $content,
+            'is_internal' => false,
+            'is_system' => true,
+        ]);
     }
 
     /**
@@ -169,7 +231,7 @@ new #[Title('Ticket Details')] class extends Component {
 
         // Upload attachments
         foreach ($this->replyAttachments as $file) {
-            $path = $file->store('attachments', 'public');
+            $path = $file->store('attachments', 'local');
             TicketAttachment::create([
                 'ticket_id' => $this->ticket->id,
                 'ticket_message_id' => $message->id,
@@ -256,6 +318,17 @@ new #[Title('Ticket Details')] class extends Component {
                     <flux:badge size="sm" color="zinc">
                         {{ $ticket->category->label() }}
                     </flux:badge>
+                    @if (! $ticket->isResolved() && ! $ticket->isClosed())
+                        @if ($ticket->isOverdue())
+                            <flux:badge size="sm" color="red" icon="clock">
+                                {{ __('SLA Overdue') }}
+                            </flux:badge>
+                        @else
+                            <flux:badge size="sm" color="emerald" icon="clock">
+                                {{ __('SLA Due :time', ['time' => $ticket->resolutionDueAt()->diffForHumans()]) }}
+                            </flux:badge>
+                        @endif
+                    @endif
                 </div>
                 <flux:heading size="xl" class="mt-1">{{ $ticket->title }}</flux:heading>
                 <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400">
@@ -359,7 +432,20 @@ new #[Title('Ticket Details')] class extends Component {
         @else
             <div class="flex flex-col gap-4">
                 @foreach ($this->timeline as $msg)
-                    @if ($msg->is_internal)
+                    @if ($msg->is_system)
+                        <!-- System Audit Entry -->
+                        <div class="flex justify-center">
+                            <div class="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-zinc-50 px-3.5 py-1 text-xs text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-300">
+                                <flux:icon name="arrow-path" class="size-3.5 text-zinc-400" />
+                                <span>
+                                    <strong class="font-medium text-zinc-800 dark:text-zinc-100">{{ $msg->user->name }}</strong>
+                                    {{ $msg->content }}
+                                </span>
+                                <span class="text-zinc-400">&bull;</span>
+                                <span class="text-zinc-400">{{ $msg->created_at->diffForHumans() }}</span>
+                            </div>
+                        </div>
+                    @elseif ($msg->is_internal)
                         <!-- Internal IT Note (visible only to IT) -->
                         <div class="rounded-xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-700/60 dark:bg-amber-950/30">
                             <div class="flex items-center justify-between mb-2">
@@ -438,13 +524,34 @@ new #[Title('Ticket Details')] class extends Component {
     @else
         <flux:card>
             <form wire:submit="submitReply" class="flex flex-col gap-4">
-                <div class="flex items-center justify-between">
+                <div class="flex flex-wrap items-center justify-between gap-2">
                     <flux:heading size="md">{{ __('Post an Update / Reply') }}</flux:heading>
                     @if (auth()->user()->isIT())
-                        <flux:checkbox
-                            wire:model="isInternal"
-                            label="{{ __('Internal Note (Only visible to IT Staff)') }}"
-                        />
+                        <div class="flex flex-wrap items-center gap-3">
+                            @php
+                                /** @var array<int, array{label: string, content: string}> $cannedResponses */
+                                $cannedResponses = config('helpdesk.canned_responses', []);
+                            @endphp
+                            @if ($cannedResponses !== [])
+                                <flux:dropdown position="bottom" align="end">
+                                    <flux:button type="button" variant="subtle" size="xs" icon="bolt" icon:trailing="chevron-down">
+                                        {{ __('Canned Responses') }}
+                                    </flux:button>
+                                    <flux:menu>
+                                        @foreach ($cannedResponses as $cannedIndex => $template)
+                                            <flux:menu.item wire:click="applyCannedResponse({{ $cannedIndex }})">
+                                                {{ $template['label'] }}
+                                            </flux:menu.item>
+                                        @endforeach
+                                    </flux:menu>
+                                </flux:dropdown>
+                            @endif
+
+                            <flux:checkbox
+                                wire:model="isInternal"
+                                label="{{ __('Internal Note (Only visible to IT Staff)') }}"
+                            />
+                        </div>
                     @endif
                 </div>
 

@@ -73,7 +73,7 @@ new #[Title('Submit IT Issue')] class extends Component {
 
         // Process attachments
         foreach ($this->attachments as $uploadedFile) {
-            $path = $uploadedFile->store('attachments', 'public');
+            $path = $uploadedFile->store('attachments', 'local');
             TicketAttachment::create([
                 'ticket_id' => $ticket->id,
                 'user_id' => $user->id,

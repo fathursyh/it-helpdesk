@@ -15,6 +15,7 @@ use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
 use Livewire\Component;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 new #[Title('Analytics')] class extends Component {
     #[Url]
@@ -451,6 +452,71 @@ new #[Title('Analytics')] class extends Component {
 
         return $days;
     }
+
+    /**
+     * Export monthly ticket report as CSV (IT staff only).
+     */
+    public function exportCsv(): StreamedResponse
+    {
+        abort_unless(Auth::user()?->isIT(), 403);
+
+        [$start, $end] = $this->dateRange();
+        $tickets = Ticket::query()
+            ->with(['user', 'assignedTo'])
+            ->whereBetween('created_at', [$start, $end])
+            ->orderBy('created_at')
+            ->get();
+
+        $filename = "it-helpdesk-report-{$this->month}.csv";
+
+        return response()->streamDownload(function () use ($tickets): void {
+            $handle = fopen('php://output', 'w');
+
+            if ($handle === false) {
+                return;
+            }
+
+            fputcsv($handle, [
+                'Ticket Number',
+                'Title',
+                'Submitter',
+                'Division',
+                'Category',
+                'Priority',
+                'Status',
+                'Assigned To',
+                'Created At',
+                'First Responded At',
+                'Resolved At',
+                'Closed At',
+                'Reopened Count',
+                'SLA Overdue',
+            ]);
+
+            foreach ($tickets as $ticket) {
+                fputcsv($handle, [
+                    $ticket->ticket_number,
+                    $ticket->title,
+                    $ticket->user->name,
+                    $ticket->division->label(),
+                    $ticket->category->label(),
+                    $ticket->priority->label(),
+                    $ticket->status->label(),
+                    $ticket->assignedTo?->name ?? 'Unassigned',
+                    $ticket->created_at?->toDateTimeString() ?? '',
+                    $ticket->first_responded_at?->toDateTimeString() ?? '',
+                    $ticket->resolved_at?->toDateTimeString() ?? '',
+                    $ticket->closed_at?->toDateTimeString() ?? '',
+                    (string) ($ticket->reopened_count ?? 0),
+                    $ticket->isOverdue() ? 'Yes' : 'No',
+                ]);
+            }
+
+            fclose($handle);
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
 }; ?>
 
 <div class="flex flex-col gap-6 w-full">
@@ -487,6 +553,10 @@ new #[Title('Analytics')] class extends Component {
                     {{ __('Current Month') }}
                 </flux:button>
             @endif
+
+            <flux:button wire:click="exportCsv" variant="subtle" size="sm" icon="arrow-down-tray">
+                {{ __('Export CSV') }}
+            </flux:button>
         </div>
     </div>
 

@@ -377,10 +377,17 @@ new #[Title('Tickets')] class extends Component {
                             </flux:table.cell>
 
                             <flux:table.cell class="py-0">
-                                <flux:badge size="sm" :color="$ticket->status->color()"
-                                    :icon="$ticket->status->icon()">
-                                    {{ $ticket->status->label() }}
-                                </flux:badge>
+                                <div class="flex items-center gap-1.5">
+                                    <flux:badge size="sm" :color="$ticket->status->color()"
+                                        :icon="$ticket->status->icon()">
+                                        {{ $ticket->status->label() }}
+                                    </flux:badge>
+                                    @if ($ticket->isOverdue())
+                                        <flux:badge size="xs" color="red" icon="clock">
+                                            {{ __('SLA Overdue') }}
+                                        </flux:badge>
+                                    @endif
+                                </div>
                             </flux:table.cell>
 
                             <flux:table.cell class="whitespace-nowrap">

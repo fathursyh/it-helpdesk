@@ -6,6 +6,7 @@ use App\Enums\Division;
 use App\Enums\TicketCategory;
 use App\Enums\TicketPriority;
 use App\Enums\TicketStatus;
+use Carbon\CarbonInterface;
 use Database\Factories\TicketFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -14,6 +15,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 
 /**
  * @property int $id
@@ -59,8 +61,15 @@ class Ticket extends Model
     {
         static::creating(function (Ticket $ticket): void {
             if (empty($ticket->ticket_number)) {
-                $nextId = (static::max('id') ?? 0) + 1;
-                $ticket->ticket_number = sprintf('IT-%s-%04d', now()->format('ym'), $nextId);
+                $ticket->ticket_number = 'TMP-'.Str::ulid()->toBase32();
+            }
+        });
+
+        static::created(function (Ticket $ticket): void {
+            if (str_starts_with($ticket->ticket_number, 'TMP-')) {
+                $ticket->forceFill([
+                    'ticket_number' => sprintf('IT-%s-%04d', now()->format('ym'), $ticket->id),
+                ])->saveQuietly();
             }
         });
     }
@@ -155,5 +164,57 @@ class Ticket extends Model
     public function isClosed(): bool
     {
         return $this->status === TicketStatus::Closed;
+    }
+
+    /**
+     * Get the first-response SLA due timestamp based on ticket priority.
+     */
+    public function responseDueAt(): CarbonInterface
+    {
+        $hours = (int) config("helpdesk.sla.{$this->priority->value}.response_hours", 8);
+
+        return ($this->created_at ?? now())->copy()->addHours($hours);
+    }
+
+    /**
+     * Get the resolution SLA due timestamp based on ticket priority.
+     */
+    public function resolutionDueAt(): CarbonInterface
+    {
+        $hours = (int) config("helpdesk.sla.{$this->priority->value}.resolution_hours", 48);
+
+        return ($this->created_at ?? now())->copy()->addHours($hours);
+    }
+
+    /**
+     * Determine whether first response SLA has been breached.
+     */
+    public function isResponseOverdue(): bool
+    {
+        if ($this->isResolved() || $this->isClosed() || $this->first_responded_at !== null) {
+            return false;
+        }
+
+        return now()->greaterThan($this->responseDueAt());
+    }
+
+    /**
+     * Determine whether resolution SLA has been breached.
+     */
+    public function isResolutionOverdue(): bool
+    {
+        if ($this->isResolved() || $this->isClosed()) {
+            return false;
+        }
+
+        return now()->greaterThan($this->resolutionDueAt());
+    }
+
+    /**
+     * Determine whether any SLA target for this ticket is overdue.
+     */
+    public function isOverdue(): bool
+    {
+        return $this->isResponseOverdue() || $this->isResolutionOverdue();
     }
 }

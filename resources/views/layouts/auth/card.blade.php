@@ -29,5 +29,6 @@
         @endpersist
 
         @fluxScripts
+        <x-toast-notifications />
     </body>
 </html>

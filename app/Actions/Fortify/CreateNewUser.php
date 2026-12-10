@@ -7,7 +7,9 @@ use App\Concerns\ProfileValidationRules;
 use App\Enums\Division;
 use App\Enums\UserRole;
 use App\Models\User;
+use Closure;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Laravel\Fortify\Contracts\CreatesNewUsers;
 
 class CreateNewUser implements CreatesNewUsers
@@ -21,10 +23,25 @@ class CreateNewUser implements CreatesNewUsers
      */
     public function create(array $input): User
     {
-        Validator::make($input, [
+        $rules = [
             ...$this->profileRules(),
             'password' => $this->passwordRules(),
-        ])->validate();
+        ];
+
+        /** @var list<string> $allowedDomains */
+        $allowedDomains = config('helpdesk.allowed_email_domains', []);
+
+        if ($allowedDomains !== []) {
+            $rules['email'][] = function (string $attribute, mixed $value, Closure $fail) use ($allowedDomains): void {
+                $domain = Str::lower(Str::after((string) $value, '@'));
+
+                if (! in_array($domain, $allowedDomains, true)) {
+                    $fail(__('Registration is restricted to authorized company email domains.'));
+                }
+            };
+        }
+
+        Validator::make($input, $rules)->validate();
 
         return User::create([
             'name' => $input['name'],

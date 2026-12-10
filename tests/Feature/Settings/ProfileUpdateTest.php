@@ -73,3 +73,32 @@ test('correct password must be provided to delete account', function () {
 
     expect($user->fresh())->not->toBeNull();
 });
+
+test('last remaining it staff member cannot delete their own account', function () {
+    $itStaff = User::factory()->itStaff()->create();
+
+    $this->actingAs($itStaff);
+
+    Livewire::test('pages::settings.delete-user-modal')
+        ->set('password', 'password')
+        ->call('deleteUser')
+        ->assertHasErrors(['password']);
+
+    expect($itStaff->fresh())->not->toBeNull()
+        ->and(auth()->check())->toBeTrue();
+});
+
+test('it staff member can delete their own account when another it staff exists', function () {
+    $itStaff1 = User::factory()->itStaff()->create();
+    User::factory()->itStaff()->create();
+
+    $this->actingAs($itStaff1);
+
+    Livewire::test('pages::settings.delete-user-modal')
+        ->set('password', 'password')
+        ->call('deleteUser')
+        ->assertHasNoErrors()
+        ->assertRedirect('/');
+
+    expect($itStaff1->fresh())->toBeNull();
+});

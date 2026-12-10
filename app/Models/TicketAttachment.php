@@ -6,7 +6,6 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -63,11 +62,11 @@ class TicketAttachment extends Model
     }
 
     /**
-     * Get the publicly accessible or storage URL.
+     * Get the authorized download/preview URL.
      */
     public function url(): string
     {
-        return Storage::disk('public')->url($this->file_path);
+        return route('tickets.attachments.show', $this);
     }
 
     /**

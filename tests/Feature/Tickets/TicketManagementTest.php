@@ -92,3 +92,17 @@ test('submitter can close and reopen their own ticket', function () {
     expect($ticket->status)->toBe(TicketStatus::Open)
         ->and($ticket->closed_at)->toBeNull();
 });
+
+test('assignStaff rejects non-it users', function () {
+    $itStaff = User::factory()->itStaff()->create();
+    $employee = User::factory()->employee()->create();
+    $ticket = Ticket::factory()->create(['user_id' => $employee->id, 'assigned_to_id' => null]);
+
+    $this->actingAs($itStaff);
+
+    Livewire::test('pages::tickets.show', ['ticket' => $ticket])
+        ->call('assignStaff', (string) $employee->id)
+        ->assertHasErrors(['assigned_to_id']);
+
+    expect($ticket->fresh()->assigned_to_id)->toBeNull();
+});

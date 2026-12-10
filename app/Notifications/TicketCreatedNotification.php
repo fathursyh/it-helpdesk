@@ -3,11 +3,13 @@
 namespace App\Notifications;
 
 use App\Models\Ticket;
+use App\Models\User;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
-class TicketCreatedNotification extends Notification
+class TicketCreatedNotification extends Notification implements ShouldQueue
 {
     use Queueable;
 
@@ -28,9 +30,11 @@ class TicketCreatedNotification extends Notification
      */
     public function toMail(object $notifiable): MailMessage
     {
+        $recipientName = $notifiable instanceof User ? $notifiable->name : __('there');
+
         return (new MailMessage)
             ->subject("[IT Helpdesk] New Ticket: {$this->ticket->ticket_number} - {$this->ticket->title}")
-            ->greeting("Hello {$notifiable->name},")
+            ->greeting("Hello {$recipientName},")
             ->line("A new IT ticket has been submitted by {$this->ticket->user->name} ({$this->ticket->division->label()}).")
             ->line("**Category:** {$this->ticket->category->label()}")
             ->line("**Priority:** {$this->ticket->priority->label()}")

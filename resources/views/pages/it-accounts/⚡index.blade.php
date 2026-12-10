@@ -10,9 +10,11 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Password;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
 use Livewire\Component;
@@ -34,6 +36,7 @@ new #[Title('IT Staff Accounts')] class extends Component {
 
     // Edit Modal State
     public bool $showEditModal = false;
+    #[Locked]
     public ?int $editingUserId = null;
     public string $editName = '';
     public string $editEmail = '';
@@ -116,7 +119,7 @@ new #[Title('IT Staff Accounts')] class extends Component {
             [
                 'newName' => ['required', 'string', 'max:255'],
                 'newEmail' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
-                'newPassword' => ['required', 'string', 'min:8', 'same:newPassword_confirmation'],
+                'newPassword' => ['required', 'string', 'min:8', Password::default(), 'same:newPassword_confirmation'],
                 'newDivision' => ['required', Rule::enum(Division::class)],
             ],
             [
@@ -128,7 +131,7 @@ new #[Title('IT Staff Accounts')] class extends Component {
         User::create([
             'name' => $this->newName,
             'email' => $this->newEmail,
-            'password' => Hash::make($this->newPassword),
+            'password' => $this->newPassword,
             'role' => UserRole::ITStaff,
             'division' => Division::from($this->newDivision),
             'email_verified_at' => now(),
@@ -171,7 +174,7 @@ new #[Title('IT Staff Accounts')] class extends Component {
             'editName' => ['required', 'string', 'max:255'],
             'editEmail' => ['required', 'string', 'email', 'max:255', Rule::unique(User::class, 'email')->ignore($user->id)],
             'editDivision' => ['required', Rule::enum(Division::class)],
-            'editPassword' => ['nullable', 'string', 'min:8'],
+            'editPassword' => ['nullable', 'string', 'min:8', Password::default()],
         ]);
 
         $user->name = $this->editName;
@@ -179,7 +182,7 @@ new #[Title('IT Staff Accounts')] class extends Component {
         $user->division = Division::from($this->editDivision);
 
         if (!empty($this->editPassword)) {
-            $user->password = Hash::make($this->editPassword);
+            $user->password = $this->editPassword;
         }
 
         $user->save();
@@ -229,22 +232,30 @@ new #[Title('IT Staff Accounts')] class extends Component {
             return;
         }
 
-        // Safeguard 2: Cannot demote if they are the last remaining IT member
-        $itCount = User::where('role', UserRole::ITStaff)->count();
-        if ($itCount <= 1) {
+        $demoted = DB::transaction(function () use ($target): bool {
+            $itCount = User::where('role', UserRole::ITStaff)->lockForUpdate()->count();
+
+            if ($itCount <= 1) {
+                return false;
+            }
+
+            // Unassign any active open tickets assigned to this staff member
+            Ticket::where('assigned_to_id', $target->id)
+                ->whereIn('status', [TicketStatus::Open, TicketStatus::InProgress])
+                ->update(['assigned_to_id' => null]);
+
+            $target->update([
+                'role' => UserRole::Employee,
+                'division' => Division::Other,
+            ]);
+
+            return true;
+        });
+
+        if (! $demoted) {
             Flux::toast(variant: 'danger', text: __('Cannot demote the last remaining IT staff account.'));
             return;
         }
-
-        // Unassign any active open tickets assigned to this staff member
-        Ticket::where('assigned_to_id', $target->id)
-            ->whereIn('status', [TicketStatus::Open, TicketStatus::InProgress])
-            ->update(['assigned_to_id' => null]);
-
-        $target->update([
-            'role' => UserRole::Employee,
-            'division' => Division::Other,
-        ]);
 
         Flux::toast(variant: 'success', text: __(':name has been demoted to Employee.', ['name' => $target->name]));
     }

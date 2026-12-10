@@ -17,6 +17,7 @@ use Illuminate\Support\Carbon;
  * @property int $user_id
  * @property string $content
  * @property bool $is_internal
+ * @property bool $is_system
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -25,6 +26,7 @@ use Illuminate\Support\Carbon;
     'user_id',
     'content',
     'is_internal',
+    'is_system',
 ])]
 class TicketMessage extends Model
 {
@@ -40,6 +42,7 @@ class TicketMessage extends Model
     {
         return [
             'is_internal' => 'boolean',
+            'is_system' => 'boolean',
         ];
     }
 

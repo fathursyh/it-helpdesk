@@ -21,7 +21,7 @@ test('employee can view ticket submission page', function () {
 });
 
 test('employee can submit a new IT ticket with attachments', function () {
-    Storage::fake('public');
+    Storage::fake('local');
     Notification::fake();
 
     $itStaff = User::factory()->itStaff()->create();
